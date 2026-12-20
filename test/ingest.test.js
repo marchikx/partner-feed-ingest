@@ -79,6 +79,22 @@ test('thousands and decimal marks: 1,250.00 and 1.250,00 are both 1250; 1,250 is
   assert.deepEqual(['1,250.00', '1.250,00', '1,250', '0.5', '1.234.567', '12.5', 'free'].map(parseAmount), [1250, 1250, 1250, 0.5, 1234567, 12.5, NaN]);
 });
 
+test('Swiss and French grouping: 1\'250.50, 1’250.50, 1 250,50 with a normal, no-break or narrow no-break space are all 1250.5', () => {
+  const inputs = ["1'250.50", '1\u2019250.50', '1 250,50', '1\u00A0250,50', '1\u202F250,50', "12'345'678.90"];
+  assert.deepEqual(inputs.map(parseAmount), [1250.5, 1250.5, 1250.5, 1250.5, 1250.5, 12345678.9]);
+});
+
+test('an apostrophe that is not a thousands group is refused, not guessed', () => {
+  assert.deepEqual(["12'5", "1'25.00", "'125", "1''250"].map(parseAmount), [NaN, NaN, NaN, NaN]);
+});
+
+test('a Swiss price stored through the database: "1\'250.50" lands as 125050 cents', async () => {
+  const db = await freshDb();
+  await ingestFeed(db, PARTNER, [item(1, { price: "1'250.50" })]);
+  const row = await db.query("select price_cents from products where external_id = 'sku-1'");
+  assert.equal(row.rows[0].price_cents, 125050);
+});
+
 test('a price stored through the database: "1.250,00" lands as 125000 cents', async () => {
   const db = await freshDb();
   await ingestFeed(db, PARTNER, [item(1, { price: '1.250,00' })]);
