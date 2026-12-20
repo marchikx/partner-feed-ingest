@@ -29,6 +29,7 @@ npm test
 | A sell-out is not a broken feed: out-of-stock rows become unavailable, run stays `ok` | `a big sell-out is not a broken feed…` |
 | A row that cannot be read is rejected, and the product it names keeps its stored version on sale | `a row that turns unreadable keeps the stored product…` |
 | `12,50`, `1,250.00` and `1.250,00` are read correctly, down to the stored cents | `thousands and decimal marks…`, `a price stored through the database…` |
+| Swiss `1'250.50` and French `1 250,50` (also with a no-break or narrow no-break space) are read as 1250.50; an apostrophe outside groups of three digits is refused | `Swiss and French grouping…`, `an apostrophe that is not a thousands group…`, `a Swiss price stored through the database…` |
 | One partner's feed never touches another partner's rows | `one partner feed never touches another…` |
 | Failure mid-run rolls everything back | `a failure in the middle rolls the whole run back` |
 | Public key reads only available products, cannot write, cannot read logs | `public key: sees only available products…` |

@@ -8,9 +8,15 @@ const CURRENCY = /^[A-Z]{3}$/;
 /**
  * "12,50" -> 12.5, "1,250.00" -> 1250, "1.250,00" -> 1250, "1,250" -> 1250.
  * When both separators appear the last one is the decimal mark; a lone separator followed by exactly three digits is a thousands mark.
+ * Swiss "1'250.50" (or with U+2019) is 1250.5; the apostrophe is accepted only between groups of three digits.
+ * Spaces as thousands marks ("1 250,50", no-break U+00A0, narrow no-break U+202F) are removed first.
  */
 export function parseAmount(text) {
-  const t = String(text).trim().replace(/\s/g, '');
+  let t = String(text).trim().replace(/\s/g, '');
+  if (/['\u2019]/.test(t)) {
+    if (!/^\d{1,3}(['\u2019]\d{3})+([.,]\d+)?$/.test(t)) return NaN;
+    t = t.replace(/['\u2019]/g, '');
+  }
   if (!/^\d[\d.,]*$/.test(t)) return NaN;
   const lastComma = t.lastIndexOf(',');
   const lastDot = t.lastIndexOf('.');
