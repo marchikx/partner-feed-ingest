@@ -109,6 +109,25 @@ test('a row that turns unreadable keeps the stored product on sale instead of sw
   assert.deepEqual(row.rows[0], { available: true, price_cents: 1200 });
 });
 
+test('unreadable rows cannot vouch for a feed: 2 good rows plus 8 broken ones against 10 live products is flagged', async () => {
+  const db = await freshDb();
+  await ingestFeed(db, PARTNER, feedOf(10));
+  const feed = feedOf(10).map((row, i) => (i < 2 ? row : { ...row, price: 'n/a' }));
+  const r = await ingestFeed(db, PARTNER, feed);
+  assert.deepEqual([r.status, r.deactivated, r.rejected.length], ['needs_review', 0, 8]);
+});
+
+test('an unreadable row that says out of stock takes the stored product off sale', async () => {
+  const db = await freshDb();
+  await ingestFeed(db, PARTNER, feedOf(4));
+  const feed = feedOf(4);
+  feed[1] = item(2, { price: 'n/a', available: false });
+  const r = await ingestFeed(db, PARTNER, feed);
+  assert.deepEqual([r.status, r.deactivated], ['ok', 1]);
+  const row = await db.query("select available from products where external_id = 'sku-2'");
+  assert.equal(row.rows[0].available, false);
+});
+
 test('a product missing from a full feed becomes unavailable, and returns when it reappears', async () => {
   const db = await freshDb();
   await ingestFeed(db, PARTNER, feedOf(4));

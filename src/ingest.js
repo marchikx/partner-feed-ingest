@@ -81,7 +81,8 @@ export async function ingestFeed(db, partnerId, rawRows) {
       rejected.push({ index, reason: result.reason });
       // A row we cannot read is still proof the partner lists the product: keep the stored version on sale.
       const id = raw !== null && typeof raw === 'object' && (typeof raw.id === 'string' || typeof raw.id === 'number') ? String(raw.id).trim() : '';
-      if (id) seenButRejected.add(id);
+      // ...unless the partner says it is out of stock: then the stored version must not stay on sale.
+      if (id && raw.available !== false) seenButRejected.add(id);
       return;
     }
     if (byId.has(result.row.externalId)) duplicates += 1;
@@ -130,8 +131,8 @@ export async function ingestFeed(db, partnerId, rawRows) {
     );
 
     // A truncated or empty feed must not wipe the catalog: leave products as they are and flag the run.
-    const listed = new Set([...byId.keys(), ...seenButRejected]).size;
-    const trusted = activeBefore === 0 || listed >= activeBefore * MIN_FEED_SHARE;
+    // Only rows that passed validation count: ids from unreadable rows must not be able to vouch for a feed.
+    const trusted = activeBefore === 0 || rows.length >= activeBefore * MIN_FEED_SHARE;
     let deactivated = 0;
     let note = null;
     if (trusted) {
