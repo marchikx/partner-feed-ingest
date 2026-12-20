@@ -5,6 +5,31 @@ export const MIN_FEED_SHARE = 0.5;
 
 const CURRENCY = /^[A-Z]{3}$/;
 
+/**
+ * "12,50" -> 12.5, "1,250.00" -> 1250, "1.250,00" -> 1250, "1,250" -> 1250.
+ * When both separators appear the last one is the decimal mark; a lone separator followed by exactly three digits is a thousands mark.
+ */
+export function parseAmount(text) {
+  const t = String(text).trim().replace(/\s/g, '');
+  if (!/^\d[\d.,]*$/.test(t)) return NaN;
+  const lastComma = t.lastIndexOf(',');
+  const lastDot = t.lastIndexOf('.');
+  let normalized;
+  if (lastComma !== -1 && lastDot !== -1) {
+    const decimal = lastComma > lastDot ? ',' : '.';
+    const thousands = decimal === ',' ? '.' : ',';
+    normalized = t.split(thousands).join('').replace(decimal, '.');
+  } else if (lastComma !== -1 || lastDot !== -1) {
+    const mark = lastComma !== -1 ? ',' : '.';
+    const parts = t.split(mark);
+    const thousandsOnly = parts.length > 2 || (mark === ',' && parts[1].length === 3);
+    normalized = thousandsOnly ? parts.join('') : parts.join('.');
+  } else {
+    normalized = t;
+  }
+  return Number(normalized);
+}
+
 /** Returns a normalized row or a rejection reason. Never throws on bad partner data. */
 export function validateRow(raw) {
   if (raw === null || typeof raw !== 'object') return { reason: 'not an object' };
@@ -12,7 +37,7 @@ export function validateRow(raw) {
   if (!externalId) return { reason: 'missing id' };
   const title = typeof raw.title === 'string' ? raw.title.trim() : '';
   if (!title) return { reason: 'missing title' };
-  const price = typeof raw.price === 'string' ? Number(raw.price.replace(',', '.')) : raw.price;
+  const price = typeof raw.price === 'string' ? parseAmount(raw.price) : raw.price;
   if (typeof price !== 'number' || !Number.isFinite(price) || price < 0) return { reason: 'bad price' };
   const currency = typeof raw.currency === 'string' ? raw.currency.trim().toUpperCase() : '';
   if (!CURRENCY.test(currency)) return { reason: 'bad currency' };
@@ -23,8 +48,10 @@ export function validateRow(raw) {
     return { reason: 'bad url' };
   }
   if (url.protocol !== 'https:') return { reason: 'bad url' };
+  // Out-of-stock rows stay in the feed: the product is known, just not on sale.
+  const available = raw.available !== false;
   return {
-    row: { externalId, title, priceCents: Math.round(price * 100), currency, url: url.href },
+    row: { externalId, title, priceCents: Math.round(price * 100), currency, url: url.href, available },
   };
 }
 
@@ -78,13 +105,13 @@ export async function ingestFeed(db, partnerId, rawRows) {
       const hash = contentHash(row);
       const res = await tx.query(
         `insert into products (partner_id, external_id, title, price_cents, currency, url, available, content_hash, last_seen_run)
-         values ($1, $2, $3, $4, $5, $6, true, $7, $8)
+         values ($1, $2, $3, $4, $5, $6, $9, $7, $8)
          on conflict (partner_id, external_id) do update
            set title = excluded.title, price_cents = excluded.price_cents, currency = excluded.currency,
-               url = excluded.url, available = true, content_hash = excluded.content_hash, updated_at = now()
-           where products.content_hash <> excluded.content_hash or not products.available
+               url = excluded.url, available = excluded.available, content_hash = excluded.content_hash, updated_at = now()
+           where products.content_hash <> excluded.content_hash or products.available <> excluded.available
          returning (xmax = 0) as inserted`,
-        [partnerId, row.externalId, row.title, row.priceCents, row.currency, row.url, hash, runId],
+        [partnerId, row.externalId, row.title, row.priceCents, row.currency, row.url, hash, runId, row.available],
       );
       if (res.rows.length === 1) {
         if (res.rows[0].inserted) inserted += 1;

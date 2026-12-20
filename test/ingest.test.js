@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
-import { ingestFeed, validateRow } from '../src/ingest.js';
+import { ingestFeed, validateRow, parseAmount } from '../src/ingest.js';
 
 const SCHEMA = await readFile(new URL('../sql/001_schema.sql', import.meta.url), 'utf8');
 const PARTNER = 1;
@@ -73,6 +73,29 @@ test('bad rows are rejected with a reason and do not block good rows', async () 
 
 test('price given as "12,50" is read as 1250 cents', () => {
   assert.equal(validateRow(item(1, { price: '12,50' })).row.priceCents, 1250);
+});
+
+test('thousands and decimal marks: 1,250.00 and 1.250,00 are both 1250; 1,250 is 1250; 0.5 is 0.5', () => {
+  assert.deepEqual(['1,250.00', '1.250,00', '1,250', '0.5', '1.234.567', '12.5', 'free'].map(parseAmount), [1250, 1250, 1250, 0.5, 1234567, 12.5, NaN]);
+});
+
+test('a price stored through the database: "1.250,00" lands as 125000 cents', async () => {
+  const db = await freshDb();
+  await ingestFeed(db, PARTNER, [item(1, { price: '1.250,00' })]);
+  const row = await db.query("select price_cents from products where external_id = 'sku-1'");
+  assert.equal(row.rows[0].price_cents, 125000);
+});
+
+test('a big sell-out is not a broken feed: out-of-stock rows go unavailable and the run stays ok', async () => {
+  const db = await freshDb();
+  await ingestFeed(db, PARTNER, feedOf(10));
+  const feed = feedOf(10).map((row, i) => (i < 8 ? { ...row, available: false } : row));
+  const r = await ingestFeed(db, PARTNER, feed);
+  assert.deepEqual([r.status, r.updated, r.deactivated], ['ok', 8, 0]);
+  const live = await db.query('select count(*)::int as n from products where available');
+  assert.equal(live.rows[0].n, 2);
+  const again = await ingestFeed(db, PARTNER, feed);
+  assert.deepEqual([again.status, again.updated, again.unchanged], ['ok', 0, 10]);
 });
 
 test('a product missing from a full feed becomes unavailable, and returns when it reappears', async () => {

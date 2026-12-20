@@ -44,9 +44,10 @@ const FEED = `<?xml version="1.0" encoding="UTF-8"?>
 test('reads ids, CDATA titles, entity-encoded links, and prefers the sale price', () => {
   const { rows, outOfStock } = parseGoogleMerchantFeed(FEED);
   assert.equal(outOfStock, 1);
-  assert.deepEqual(rows[0], { id: 'A-1', title: 'Mug "Blue" & saucer', price: 15, currency: 'EUR', url: 'https://shop.example/p/a-1?ref=feed&lang=fr' });
-  assert.deepEqual(rows[1], { id: 'A-2', title: 'Teapot & lid', price: 32.5, currency: 'EUR', url: 'https://shop.example/p/a-2' });
-  assert.equal(rows.length, 3, 'the channel-level <title> and <link> are not items');
+  assert.deepEqual(rows[0], { id: 'A-1', title: 'Mug "Blue" & saucer', price: '15.00', currency: 'EUR', url: 'https://shop.example/p/a-1?ref=feed&lang=fr', available: true });
+  assert.deepEqual(rows[1], { id: 'A-2', title: 'Teapot & lid', price: '32,50', currency: 'EUR', url: 'https://shop.example/p/a-2', available: true });
+  assert.equal(rows.length, 4, 'the channel-level <title> and <link> are not items');
+  assert.equal(rows[2].available, false);
 });
 
 test('a feed with a DOCTYPE or ENTITY declaration is refused', () => {
@@ -60,9 +61,9 @@ test('end to end: a parsed feed loads, the priceless item is rejected with a rea
   await db.exec("insert into partners (id, name) values (1, 'Partner One')");
   const { rows } = parseGoogleMerchantFeed(FEED);
   const result = await ingestFeed(db, 1, rows);
-  assert.equal(result.inserted, 2);
-  assert.deepEqual(result.rejected, [{ index: 2, reason: 'bad price' }]);
-  const stored = await db.query('select external_id, price_cents, currency from products order by 1');
+  assert.equal(result.inserted, 3);
+  assert.deepEqual(result.rejected, [{ index: 3, reason: 'bad price' }]);
+  const stored = await db.query('select external_id, price_cents, currency from products where available order by 1');
   assert.deepEqual(stored.rows, [
     { external_id: 'A-1', price_cents: 1500, currency: 'EUR' },
     { external_id: 'A-2', price_cents: 3250, currency: 'EUR' },

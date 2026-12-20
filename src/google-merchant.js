@@ -28,18 +28,17 @@ function field(itemXml, name, allowPlain = false) {
   return undefined;
 }
 
-/** "15.00 EUR" or "EUR 15,00" -> { price: 15, currency: 'EUR' }; anything else is passed through for validation to reject. */
+/** "15.00 EUR" or "EUR 1.250,00" -> amount text and currency; ingestFeed validates and rejects what it cannot read. */
 function parsePrice(text) {
   if (!text) return { price: undefined, currency: undefined };
   const currency = text.match(/[A-Za-z]{3}/)?.[0]?.toUpperCase();
-  const amount = text.replace(/[A-Za-z\s]/g, '').replace(',', '.');
-  const price = amount === '' ? undefined : Number(amount);
-  return { price, currency };
+  const amount = text.replace(/[A-Za-z\s]/g, '');
+  return { price: amount === '' ? undefined : amount, currency };
 }
 
 /**
  * @param {string} xml
- * @returns {{ rows: object[], outOfStock: number }} rows in stock, ready for ingestFeed; out-of-stock items are left out so ingestion marks them unavailable
+ * @returns {{ rows: object[], outOfStock: number }} every item, ready for ingestFeed; out-of-stock items carry available: false, so a big sell-out is not mistaken for a broken feed
  */
 export function parseGoogleMerchantFeed(xml) {
   if (typeof xml !== 'string') throw new TypeError('feed must be a string');
@@ -49,10 +48,8 @@ export function parseGoogleMerchantFeed(xml) {
   let outOfStock = 0;
   for (const itemXml of items) {
     const availability = (field(itemXml, 'availability') ?? 'in stock').toLowerCase().replace(/_/g, ' ');
-    if (availability === 'out of stock') {
-      outOfStock += 1;
-      continue;
-    }
+    const available = availability !== 'out of stock';
+    if (!available) outOfStock += 1;
     const { price, currency } = parsePrice(field(itemXml, 'sale_price') || field(itemXml, 'price'));
     rows.push({
       id: field(itemXml, 'id'),
@@ -60,6 +57,7 @@ export function parseGoogleMerchantFeed(xml) {
       price,
       currency,
       url: field(itemXml, 'link', true),
+      available,
     });
   }
   return { rows, outOfStock };
