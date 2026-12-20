@@ -98,6 +98,17 @@ test('a big sell-out is not a broken feed: out-of-stock rows go unavailable and 
   assert.deepEqual([again.status, again.updated, again.unchanged], ['ok', 0, 10]);
 });
 
+test('a row that turns unreadable keeps the stored product on sale instead of switching it off', async () => {
+  const db = await freshDb();
+  await ingestFeed(db, PARTNER, feedOf(4));
+  const feed = feedOf(4);
+  feed[1] = item(2, { price: 'ask us' });
+  const r = await ingestFeed(db, PARTNER, feed);
+  assert.deepEqual([r.rejected.length, r.deactivated, r.unchanged], [1, 0, 3]);
+  const row = await db.query("select available, price_cents from products where external_id = 'sku-2'");
+  assert.deepEqual(row.rows[0], { available: true, price_cents: 1200 });
+});
+
 test('a product missing from a full feed becomes unavailable, and returns when it reappears', async () => {
   const db = await freshDb();
   await ingestFeed(db, PARTNER, feedOf(4));

@@ -73,11 +73,15 @@ export async function ingestFeed(db, partnerId, rawRows) {
 
   const rejected = [];
   const byId = new Map();
+  const seenButRejected = new Set();
   let duplicates = 0;
   rawRows.forEach((raw, index) => {
     const result = validateRow(raw);
     if (result.reason) {
       rejected.push({ index, reason: result.reason });
+      // A row we cannot read is still proof the partner lists the product: keep the stored version on sale.
+      const id = raw !== null && typeof raw === 'object' && (typeof raw.id === 'string' || typeof raw.id === 'number') ? String(raw.id).trim() : '';
+      if (id) seenButRejected.add(id);
       return;
     }
     if (byId.has(result.row.externalId)) duplicates += 1;
@@ -122,11 +126,12 @@ export async function ingestFeed(db, partnerId, rawRows) {
 
     await tx.query(
       'update products set last_seen_run = $1 where partner_id = $2 and external_id = any($3::text[])',
-      [runId, partnerId, rows.map((r) => r.externalId)],
+      [runId, partnerId, [...new Set([...rows.map((r) => r.externalId), ...seenButRejected])]],
     );
 
     // A truncated or empty feed must not wipe the catalog: leave products as they are and flag the run.
-    const trusted = activeBefore === 0 || rows.length >= activeBefore * MIN_FEED_SHARE;
+    const listed = new Set([...byId.keys(), ...seenButRejected]).size;
+    const trusted = activeBefore === 0 || listed >= activeBefore * MIN_FEED_SHARE;
     let deactivated = 0;
     let note = null;
     if (trusted) {

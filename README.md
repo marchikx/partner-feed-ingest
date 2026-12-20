@@ -27,6 +27,7 @@ npm test
 | Product gone from a full feed becomes unavailable and comes back later | `a product missing from a full feed…` |
 | A feed with fewer than half of the live products deactivates nothing; run is flagged `needs_review`. A smaller loss (say 40 %) is treated as real and applied | `a truncated feed does not wipe the catalog…` |
 | A sell-out is not a broken feed: out-of-stock rows become unavailable, run stays `ok` | `a big sell-out is not a broken feed…` |
+| A row that cannot be read is rejected, and the product it names keeps its stored version on sale | `a row that turns unreadable keeps the stored product…` |
 | `12,50`, `1,250.00` and `1.250,00` are read correctly, down to the stored cents | `thousands and decimal marks…`, `a price stored through the database…` |
 | One partner's feed never touches another partner's rows | `one partner feed never touches another…` |
 | Failure mid-run rolls everything back | `a failure in the middle rolls the whole run back` |
@@ -34,6 +35,7 @@ npm test
 
 ## Limits
 
+- A lone dot followed by three digits (`1.250`) is read as 1.25, the way JSON and Google Merchant write decimals. A partner who uses the dot as a thousands mark without decimals needs a per-partner setting.
 - Tested on the Postgres engine with Supabase's role names created by hand. Not yet run against a Supabase project: auth, the Supabase CLI and its migration flow are outside this repo.
 - The feed reader uses pattern matching, not a full XML parser. It reads the flat Google Merchant format and refuses DOCTYPE/ENTITY; a streaming parser is the right tool once feeds reach tens of megabytes.
 - Rows are upserted one statement at a time. Fine for feeds of a few thousand products; a batch `unnest` upsert is the next step for larger ones.
