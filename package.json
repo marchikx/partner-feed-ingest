@@ -1,0 +1,10 @@
+{
+  "name": "partner-feed-ingest",
+  "version": "0.1.0",
+  "description": "Idempotent partner product feed ingestion into Postgres with row-level security, tested against a real Postgres engine",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" },
+  "devDependencies": { "@electric-sql/pglite": "^0.2.17" }
+}
